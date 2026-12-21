@@ -52,6 +52,7 @@
 .eco-indoor { --accent: #9dbb3f; }
 .eco-pressure { --accent: #a58be0; }
 .eco-solar { --accent: #f5b83d; }
+.eco-energy { --accent: #86f56b; }
 .eco-wind { --accent: #62c3cb; }
 .eco-rain { --accent: #1ea7e4; }
 .module.MMM-OpenWeatherMapForecast { --accent: #f8dd70; }
@@ -63,8 +64,8 @@
 .eco-solar { height: 134px; }
 .eco-rain { height: 246px; }
 .module.MMM-OpenWeatherMapForecast { height: 422px; }
-/* Darüber bleiben 336 px frei für den Energiefluss (Loxone) */
-.eco-wind { height: 244px; margin-top: 348px; }
+.eco-energy { height: 336px; }
+.eco-wind { height: 244px; }
 
 /* ---------- Vorhersage: gleiche Tabelle, an die Spalte angepasst ---------- */
 .MMM-OpenWeatherMapForecast .module-header { margin: 0; }

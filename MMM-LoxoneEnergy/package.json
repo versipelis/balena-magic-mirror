@@ -1,0 +1,10 @@
+{
+  "name": "mmm-loxoneenergy",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Energieflussmonitor des Loxone Miniservers als MagicMirror-Kachel (nur lesend)",
+  "main": "MMM-LoxoneEnergy.js",
+  "dependencies": {
+    "ws": "8.18.0"
+  }
+}

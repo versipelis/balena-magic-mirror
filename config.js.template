@@ -44,6 +44,12 @@ var config = {
       config: { ...ecowitt, displayMode: "solar" }
     },
     {
+      // Zugangsdaten: LOXONE_USER und LOXONE_PASSWORD in balenaCloud
+      module: "MMM-LoxoneEnergy",
+      position: "top_center",
+      config: { host: "192.168.178.91" }
+    },
+    {
       module: "MMM-EcowittLocal",
       position: "top_center",
       config: { ...ecowitt, displayMode: "wind" }

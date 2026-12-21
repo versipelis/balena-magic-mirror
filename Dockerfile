@@ -56,6 +56,10 @@ RUN cd modules/MMM-FOSHKplugin-PWS-Observations && \
     npm install request && \
     npm install --omit=dev
 
+# --- Energiefluss aus dem Loxone Miniserver ---
+COPY MMM-LoxoneEnergy modules/MMM-LoxoneEnergy
+RUN cd modules/MMM-LoxoneEnergy && npm install --omit=dev
+
 # Template kopieren
 COPY config.js.template ./config/config.js.template
 
