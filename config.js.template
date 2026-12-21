@@ -1,24 +1,57 @@
+// Gemeinsame Einstellungen aller Ecowitt-Kacheln
+var ecowitt = {
+  stationUrl: "http://192.168.178.98/get_livedata_info",
+  updateInterval: 30000
+};
+
 var config = {
   address: "0.0.0.0",
   port: 8080,
   ipWhitelist: [], 
   language: "de",
   locale: "de-DE",
+  reloadAfterServerRestart: true, // Browser lädt nach einem Update von selbst neu
 
   modules: [
     {
       module: "clock",
-      position: "top_left"
+      position: "top_bar",
+      config: { displaySeconds: false }
+    },
+    {
+      module: "MMM-EcowittLocal",
+      position: "top_bar",
+      config: { ...ecowitt, displayMode: "sky", latitude: 48.980300, longitude: 9.639666 }
+    },
+    {
+      module: "MMM-EcowittLocal",
+      position: "top_left",
+      config: { ...ecowitt, displayMode: "outdoor" }
+    },
+    {
+      module: "MMM-EcowittLocal",
+      position: "top_left",
+      config: { ...ecowitt, displayMode: "indoor" }
+    },
+    {
+      module: "MMM-EcowittLocal",
+      position: "top_left",
+      config: { ...ecowitt, displayMode: "pressure" }
+    },
+    {
+      module: "MMM-EcowittLocal",
+      position: "top_left",
+      config: { ...ecowitt, displayMode: "solar" }
+    },
+    {
+      module: "MMM-EcowittLocal",
+      position: "top_center",
+      config: { ...ecowitt, displayMode: "wind" }
     },
     {
       module: "MMM-EcowittLocal",
       position: "top_right",
-      header: "Live vom Dach",
-      config: {
-        stationUrl: "http://192.168.178.98/get_livedata_info",
-        updateInterval: 30000,
-        displayMode: "all"  // Nur Wind-Modul
-      }
+      config: { ...ecowitt, displayMode: "rain" }
     },
     {
       module: "MMM-OpenWeatherMapForecast",
@@ -34,7 +67,7 @@ var config = {
 
         // --- WIND-ANZEIGE AUFRÄUMEN ---
         showWind: true,
-        useKMPH: true,       // Versuch, auf km/h umzustellen
+        // km/h: siehe Dockerfile, das Modul selbst kennt nur m/s
         concise: true,        // ENTFERNT das "(max ...)" bei der Windgeschwindigkeit
 
         // --- OBEREN TEIL AUSBLENDEN ---
@@ -53,7 +86,8 @@ var config = {
         // --- WEITERE DETAILS ---
         showPrecipitation: true,
         colored: true,
-        tableIconSize: 25
+        label_days: ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"],
+        label_timeFormat: "H [Uhr]"
       }
     },
     {
@@ -76,31 +110,3 @@ var config = {
 };
 
 if (typeof module !== "undefined") { module.exports = config; }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

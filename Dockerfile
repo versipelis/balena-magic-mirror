@@ -18,6 +18,10 @@ RUN npm install --include=dev
 RUN mkdir -p modules/MMM-OpenWeatherMapForecast && \
     curl -L https://github.com/MarcLandis/MMM-OpenWeatherMapForecast/archive/refs/heads/master.tar.gz | tar xz -C modules/MMM-OpenWeatherMapForecast --strip-components=1
 RUN cd modules/MMM-OpenWeatherMapForecast && npm install --omit=dev
+# Wind in km/h statt m/s. Der Build bricht ab, falls das Modul sich geändert hat.
+RUN cd modules/MMM-OpenWeatherMapForecast && \
+    sed -i -e 's|Math.round(speed) + " "|Math.round(speed * 3.6) + " "|' -e 's|metric: "m/s"|metric: "km/h"|' MMM-OpenWeatherMapForecast.js && \
+    grep -q 'speed \* 3.6' MMM-OpenWeatherMapForecast.js && grep -q 'metric: "km/h"' MMM-OpenWeatherMapForecast.js
 
 # --- MMM-TouchPlayerBasic laden ---
 RUN mkdir -p modules/MMM-TouchPlayerBasic && \
@@ -58,7 +62,13 @@ COPY config.js.template ./config/config.js.template
 # Kopiere den kompletten Modul-Ordner in das Verzeichnis für externe Module
 COPY MMM-EcowittLocal modules/MMM-EcowittLocal
 
+# Layout für das 1280x800-Display
+COPY custom.css css/custom.css
+
+# Tageswerte liegen im Volume und überstehen Updates (siehe docker-compose.yml)
+ENV ECOWITT_DATA_DIR=/data/ecowitt
+
 EXPOSE 8080 3000
 
 # Variablen ersetzen und Server starten
-CMD envsubst < ./config/config.js.template > ./config/config.js && node serveronly
+CMD envsubst < ./config/config.js.template > ./config/config.js && exec node serveronly

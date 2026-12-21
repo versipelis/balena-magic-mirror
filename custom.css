@@ -1,0 +1,78 @@
+/* Layout für das Elecrow-Display, 1280 x 800 im Querformat */
+:root {
+  --gap-body-top: 16px;
+  --gap-body-right: 16px;
+  --gap-body-bottom: 16px;
+  --gap-body-left: 16px;
+  --gap-modules: 12px;
+}
+
+/* ---------- Kopfzeile: Uhr, Datum, Sonne und Mond ---------- */
+.region.top.bar > .container {
+  display: flex !important; /* MagicMirror setzt display: block direkt am Element */
+  justify-content: space-between;
+  align-items: center;
+  box-sizing: border-box;
+  height: 76px;
+  margin-bottom: 12px;
+  padding: 0 8px 8px;
+  border-bottom: 2px solid;
+  border-image: linear-gradient(90deg, #62c3cb, #2f78c8 45%, #1a1d22) 1;
+}
+.region.top.bar > .container > .module { margin: 0; }
+.module.clock .digital { display: flex; flex-direction: row-reverse; align-items: baseline; gap: 24px; }
+.module.clock .date { color: #b9bcc2; font: 400 24px/1 "Roboto", sans-serif; }
+.module.clock .time { font: 300 64px/1 "Roboto", sans-serif; letter-spacing: 0; }
+
+/* ---------- Spalten ---------- */
+.region.top.left,
+.region.top.right { width: 380px; }
+.region.top.center { width: 464px; }
+
+/* ---------- Kacheln ---------- */
+.eco:not(.eco-sky),
+.module.MMM-OpenWeatherMapForecast {
+  box-sizing: border-box;
+  padding: 10px 14px;
+  overflow: hidden;
+  border: 1px solid #25292f;
+  border-radius: 14px;
+}
+.eco h2,
+.MMM-OpenWeatherMapForecast .module-header {
+  padding: 0 0 0 10px;
+  border: 0;
+  border-left: 4px solid var(--accent);
+  color: #fff;
+  font: 500 15px/1.1 "Roboto", sans-serif;
+  text-align: left;
+  text-transform: none;
+}
+.eco-outdoor { --accent: #f07a3c; }
+.eco-indoor { --accent: #9dbb3f; }
+.eco-pressure { --accent: #a58be0; }
+.eco-solar { --accent: #f5b83d; }
+.eco-wind { --accent: #62c3cb; }
+.eco-rain { --accent: #1ea7e4; }
+.module.MMM-OpenWeatherMapForecast { --accent: #f8dd70; }
+
+/* Feste Höhen: jede Spalte ist 680 px hoch, in der Mitte inklusive Radio-Knopf */
+.eco-outdoor { height: 222px; }
+.eco-indoor { height: 166px; }
+.eco-pressure { height: 122px; }
+.eco-solar { height: 134px; }
+.eco-rain { height: 246px; }
+.module.MMM-OpenWeatherMapForecast { height: 422px; }
+/* Darüber bleiben 336 px frei für den Energiefluss (Loxone) */
+.eco-wind { height: 244px; margin-top: 348px; }
+
+/* ---------- Vorhersage: gleiche Tabelle, an die Spalte angepasst ---------- */
+.MMM-OpenWeatherMapForecast .module-header { margin: 0; }
+.MMM-OpenWeatherMapForecast .module-content { width: 100%; }
+.MMM-OpenWeatherMapForecast .wrapper.table .forecast-container { border-bottom: 0; }
+
+/* ---------- Radio-Knopf (76 px breit) genau mittig ---------- */
+.region.bottom.center { left: calc(50% + 38px); }
+
+/* Das offene Menü liegt über den Kacheln, deshalb Sendernamen in Weiß */
+.MMM-TouchPlayerBasic .rotate { color: #fff; }

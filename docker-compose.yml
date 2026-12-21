@@ -1,4 +1,6 @@
 version: '2.1'
+volumes:
+  mirror-data:
 services:
   # --- Audio Init für WM8960 Mixer-Konfiguration ---
   audio-init:
@@ -25,6 +27,8 @@ services:
     depends_on:
       - audio
       - audio-init
+    volumes:
+      - mirror-data:/data
     environment:
       - PULSE_SERVER=tcp:localhost:4317
     devices:

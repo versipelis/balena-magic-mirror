@@ -1,480 +1,240 @@
+/* global Module, Log, SunCalc */
+
 Module.register("MMM-EcowittLocal", {
     defaults: {
-        updateInterval: 60000, // 1 minute
         stationUrl: "http://192.168.178.98/get_livedata_info",
-        displayMode: "all", // "all", "rain", "wind", "outdoor"
-        animationSpeed: 1000,
-        retryDelay: 2500,
-        
-        // ID mappings from your weather station
-        ids: {
-            outdoorTemp: "0x01",
-            outdoorHumidity: "0x07",
-            dewPoint: "0x03",
-            feelsLike: "0x64",
-            windSpeed: "0x0B",
-            gustSpeed: "0x0C",
-            windDirection: "0x0A",
-            windDirectionAvg: "0xED",
-            dayWindMax: "0x19",
-            rainRate: "0x0E",
-            rainEvent: "0x0D",
-            rain24h: "0x7C",
-            rainDay: "0x10",
-            rainWeek: "0x11",
-            rainMonth: "0x12",
-            rainYear: "0x13",
-            vpd: "0x5",
-            solarIrradiance: "0x15",
-            uvIndex: "0x17",
-            indoorTemp: "0x02",
-            indoorHumidity: "0x08",
-            absolutePressure: "0x06",
-            relativePressure: "0x07A"
-        }
+        updateInterval: 30 * 1000,
+        displayMode: "outdoor", // "outdoor", "indoor", "pressure", "wind", "rain", "solar", "sky"
+        timezone: "Europe/Berlin",
+        latitude: null, // nur für "sky": Sonnenauf- und -untergang
+        longitude: null,
+        staleAfter: 5 * 60 * 1000 // danach gelten Werte als veraltet
     },
 
-    start: function() {
+    tiles: {
+        outdoor: "outdoorTile",
+        indoor: "indoorTile",
+        pressure: "pressureTile",
+        wind: "windTile",
+        rain: "rainTile",
+        solar: "solarTile",
+        sky: "skyTile"
+    },
+
+    start: function () {
         Log.info("Starting module: " + this.name);
-        this.weatherData = null;
-        this.loaded = false;
-        this.scheduleUpdate();
+        this.snapshot = null;
+        this.error = null;
+        this.subscribe();
+        // Regelmäßig erneut anmelden: nach einem Neustart des Servers kennt er uns nicht mehr
+        setInterval(() => {
+            this.subscribe();
+            this.updateDom();
+        }, 60 * 1000);
     },
 
-    getStyles: function() {
+    subscribe: function () {
+        this.sendSocketNotification("ECOWITT_SUBSCRIBE", {
+            url: this.config.stationUrl,
+            updateInterval: this.config.updateInterval,
+            timezone: this.config.timezone
+        });
+    },
+
+    getStyles: function () {
         return ["MMM-EcowittLocal.css"];
     },
 
-    scheduleUpdate: function() {
-        var self = this;
-        setInterval(function() {
-            self.getData();
-        }, this.config.updateInterval);
-        this.getData();
+    getScripts: function () {
+        return ["suncalc.js"];
     },
 
-    getData: function() {
-        this.sendSocketNotification("GET_WEATHER_DATA", {
-            url: this.config.stationUrl
-        });
-    },
-
-    socketNotificationReceived: function(notification, payload) {
-        if (notification === "WEATHER_DATA") {
-            this.weatherData = this.parseData(payload);
-            this.loaded = true;
-            this.updateDom(this.config.animationSpeed);
-        } else if (notification === "WEATHER_ERROR") {
-            Log.error("Error getting weather data:", payload);
+    socketNotificationReceived: function (notification, payload) {
+        if (payload.url !== this.config.stationUrl) return;
+        if (notification === "ECOWITT_DATA") {
+            const known = this.snapshot && this.snapshot.time === payload.time;
+            this.snapshot = payload;
+            this.error = null;
+            if (!known) this.updateDom();
+        } else if (notification === "ECOWITT_ERROR") {
+            this.error = payload.message;
+            if (!this.snapshot) this.updateDom();
         }
     },
 
-    parseData: function(rawData) {
-        const self = this;
-        const parsed = {};
-        
-        // Parse common_list
-        if (rawData.common_list) {
-            rawData.common_list.forEach(item => {
-                const id = item.id;
-                const val = item.val;
-                
-                // Map IDs to readable names
-                if (id === self.config.ids.outdoorTemp) parsed.outdoorTemp = parseFloat(val);
-                if (id === self.config.ids.outdoorHumidity) parsed.outdoorHumidity = parseInt(val);
-                if (id === self.config.ids.dewPoint) parsed.dewPoint = parseFloat(val);
-                if (id === self.config.ids.feelsLike) parsed.feelsLike = parseFloat(val);
-                if (id === self.config.ids.windSpeed) parsed.windSpeed = parseFloat(val);
-                if (id === self.config.ids.gustSpeed) parsed.gustSpeed = parseFloat(val);
-                if (id === self.config.ids.windDirection) parsed.windDirection = parseInt(val);
-                if (id === self.config.ids.windDirectionAvg) parsed.windDirectionAvg = parseInt(val);
-                if (id === self.config.ids.dayWindMax) parsed.dayWindMax = parseFloat(val);
-                if (id === self.config.ids.solarIrradiance) parsed.solarIrradiance = parseFloat(val);
-                if (id === self.config.ids.uvIndex) parsed.uvIndex = parseInt(val);
-                if (id === self.config.ids.vpd) parsed.vpd = parseFloat(val);
-            });
-        }
-        
-        // Parse piezoRain
-        if (rawData.piezoRain) {
-            rawData.piezoRain.forEach(item => {
-                const id = item.id;
-                const val = item.val;
-                
-                if (id === self.config.ids.rainEvent) parsed.rainEvent = parseFloat(val);
-                if (id === self.config.ids.rainRate) parsed.rainRate = parseFloat(val);
-                if (id === self.config.ids.rain24h) parsed.rain24h = parseFloat(val);
-                if (id === self.config.ids.rainDay) parsed.rainDay = parseFloat(val);
-                if (id === self.config.ids.rainWeek) parsed.rainWeek = parseFloat(val);
-                if (id === self.config.ids.rainMonth) parsed.rainMonth = parseFloat(val);
-                if (id === self.config.ids.rainYear) parsed.rainYear = parseFloat(val);
-            });
-        }
-        
-        // Parse wh25
-        if (rawData.wh25) {
-            rawData.wh25.forEach(item => {
-                if (item.temp) parsed.indoorTemp = parseFloat(item.temp);
-                if (item.unit) parsed.tempUnit = item.unit;
-                if (item.inHumi) parsed.indoorHumidity = parseInt(item.inHumi);
-                if (item.abs) parsed.absolutePressure = parseFloat(item.abs);
-                if (item.rel) parsed.relativePressure = parseFloat(item.rel);
-            });
-        }
-        
-        return parsed;
-    },
-
-    getDom: function() {
-        var wrapper = document.createElement("div");
-        wrapper.className = "ecowitt-wrapper";
-
-        if (!this.loaded) {
-            wrapper.innerHTML = "Loading weather data...";
-            wrapper.className = "dimmed light small";
-            return wrapper;
-        }
-
-        if (!this.weatherData) {
-            wrapper.innerHTML = "No data available";
-            wrapper.className = "dimmed light small";
-            return wrapper;
-        }
-
+    getDom: function () {
         const mode = this.config.displayMode;
+        const wrapper = document.createElement("div");
+        wrapper.className = "eco eco-" + mode;
 
-        if (mode === "all" || mode === "rain") {
-            wrapper.appendChild(this.getRainModule());
+        if (!this.tiles[mode]) {
+            wrapper.textContent = "Unbekannter displayMode: " + mode;
+            return wrapper;
+        }
+        if (mode === "sky") {
+            wrapper.innerHTML = this.skyTile();
+            return wrapper;
+        }
+        if (!this.snapshot) {
+            wrapper.textContent = this.error ? "Wetterstation nicht erreichbar" : "Lade Wetterdaten …";
+            wrapper.classList.add("eco-message");
+            return wrapper;
         }
 
-        if (mode === "all" || mode === "wind") {
-            wrapper.appendChild(this.getWindModule());
+        wrapper.innerHTML = this[this.tiles[mode]](this.snapshot);
+        if (Date.now() - this.snapshot.time > this.config.staleAfter) {
+            wrapper.classList.add("eco-stale");
+            const title = wrapper.querySelector("h2");
+            if (title) title.textContent += " · Stand " + this.clock(this.snapshot.time);
         }
-
-        if (mode === "all" || mode === "outdoor") {
-            wrapper.appendChild(this.getOutdoorModule());
-        }
-
         return wrapper;
     },
 
-    getRainModule: function() {
-        const data = this.weatherData;
-        const container = document.createElement("div");
-        container.className = "weather-module rain-module";
+    /* ---------- Formatierung ---------- */
 
-        const title = document.createElement("div");
-        title.className = "module-title";
-        title.innerHTML = "Regen Piezo";
-        container.appendChild(title);
-
-        const content = document.createElement("div");
-        content.className = "rain-content";
-
-        // Rain rate display
-        const rateSection = document.createElement("div");
-        rateSection.className = "rain-rate-section";
-        
-        const rateLabel = document.createElement("div");
-        rateLabel.className = "rain-label";
-        rateLabel.innerHTML = "Regenrate/h";
-        rateSection.appendChild(rateLabel);
-
-        const rateValue = document.createElement("div");
-        rateValue.className = "rain-rate-value";
-        rateValue.innerHTML = (data.rainRate || 0).toFixed(1);
-        rateSection.appendChild(rateValue);
-
-        const rateUnit = document.createElement("div");
-        rateUnit.className = "rain-unit";
-        rateUnit.innerHTML = "Tag";
-        rateSection.appendChild(rateUnit);
-
-        const dayValue = document.createElement("div");
-        dayValue.className = "rain-rate-value";
-        dayValue.innerHTML = (data.rainDay || 0).toFixed(1);
-        rateSection.appendChild(dayValue);
-
-        content.appendChild(rateSection);
-
-        // Status and values
-        const valuesSection = document.createElement("div");
-        valuesSection.className = "rain-values-section";
-
-        const statusHeader = document.createElement("div");
-        statusHeader.className = "rain-header";
-        statusHeader.innerHTML = "Zustand";
-        valuesSection.appendChild(statusHeader);
-
-        const noRainHeader = document.createElement("div");
-        noRainHeader.className = "rain-header rain-status";
-        noRainHeader.innerHTML = "Kein Regen";
-        valuesSection.appendChild(noRainHeader);
-
-        const periods = [
-            { label: "Ereignis", value: data.rainEvent || 0 },
-            { label: "Stunde", value: data.rainRate || 0 },
-            { label: "24 Stunden", value: data.rain24h || 0 },
-            { label: "Woche", value: data.rainWeek || 0 },
-            { label: "Monat", value: data.rainMonth || 0 },
-            { label: "Jahr", value: data.rainYear || 0 }
-        ];
-
-        periods.forEach(period => {
-            const row = document.createElement("div");
-            row.className = "rain-row";
-
-            const label = document.createElement("div");
-            label.className = "rain-period-label";
-            label.innerHTML = period.label;
-            row.appendChild(label);
-
-            const value = document.createElement("div");
-            value.className = "rain-period-value";
-            value.innerHTML = period.value.toFixed(1) + " mm";
-            row.appendChild(value);
-
-            valuesSection.appendChild(row);
-        });
-
-        content.appendChild(valuesSection);
-        container.appendChild(content);
-
-        return container;
+    num: function (value, digits) {
+        if (value === null || value === undefined) return "–";
+        const text = value.toFixed(digits);
+        return (Number(text) === 0 ? text.replace("-", "") : text.replace("-", "−")).replace(".", ",");
     },
 
-    getWindModule: function() {
-        const data = this.weatherData;
-        const container = document.createElement("div");
-        container.className = "weather-module wind-module";
-
-        const title = document.createElement("div");
-        title.className = "module-title";
-        title.innerHTML = "Wind";
-        container.appendChild(title);
-
-        const content = document.createElement("div");
-        content.className = "wind-content";
-
-        // Wind speed section
-        const speedSection = document.createElement("div");
-        speedSection.className = "wind-speed-section";
-
-        const speedLabel = document.createElement("div");
-        speedLabel.className = "wind-label";
-        speedLabel.innerHTML = "Windgeschwindigkeit";
-        speedSection.appendChild(speedLabel);
-
-        const speedValue = document.createElement("div");
-        speedValue.className = "wind-speed-value";
-        speedValue.innerHTML = (data.windSpeed || 0).toFixed(1);
-        speedSection.appendChild(speedValue);
-
-        const speedTime = document.createElement("div");
-        speedTime.className = "wind-time";
-        speedTime.innerHTML = "↑ " + (data.dayWindMax || 0).toFixed(1) + " km/h";
-        speedSection.appendChild(speedTime);
-
-        const timestamp = document.createElement("div");
-        timestamp.className = "wind-timestamp";
-        timestamp.innerHTML = new Date().toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit'});
-        speedSection.appendChild(timestamp);
-
-        content.appendChild(speedSection);
-
-        // Compass
-        const compassSection = document.createElement("div");
-        compassSection.className = "wind-compass-section";
-
-        const compass = this.createCompass(data.windDirection || 0, data.windDirectionAvg || 0);
-        compassSection.appendChild(compass);
-
-        content.appendChild(compassSection);
-
-        // Gust section
-        const gustSection = document.createElement("div");
-        gustSection.className = "wind-gust-section";
-
-        const gustLabel = document.createElement("div");
-        gustLabel.className = "wind-label";
-        gustLabel.innerHTML = "Wind-Böen";
-        gustSection.appendChild(gustLabel);
-
-        const gustValue = document.createElement("div");
-        gustValue.className = "wind-gust-value";
-        gustValue.innerHTML = (data.gustSpeed || 0).toFixed(1);
-        gustSection.appendChild(gustValue);
-
-        const gustTime = document.createElement("div");
-        gustTime.className = "wind-time";
-        gustTime.innerHTML = "↑ " + (data.dayWindMax || 0).toFixed(1) + " km/h";
-        gustSection.appendChild(gustTime);
-
-        const gustTimestamp = document.createElement("div");
-        gustTimestamp.className = "wind-timestamp";
-        gustTimestamp.innerHTML = new Date().toLocaleTimeString('de-DE', {hour: '2-digit', minute: '2-digit'});
-        gustSection.appendChild(gustTimestamp);
-
-        content.appendChild(gustSection);
-        container.appendChild(content);
-
-        return container;
+    clock: function (time) {
+        if (!time) return "–";
+        return new Date(time).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", timeZone: this.config.timezone });
     },
 
-    createCompass: function(currentDirection, avgDirection) {
-        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        svg.setAttribute("viewBox", "0 0 200 200");
-        svg.setAttribute("class", "wind-compass");
+    maxMin: function (name, digits, unit) {
+        const e = this.snapshot.extremes[name] || {};
+        return `<div class="eco-pair">
+            <div><div class="eco-max">↑ ${this.num(e.max, digits)}${unit}</div><div class="eco-time">${this.clock(e.maxAt)}</div></div>
+            <div><div class="eco-min">↓ ${this.num(e.min, digits)}${unit}</div><div class="eco-time">${this.clock(e.minAt)}</div></div>
+        </div>`;
+    },
 
-        // Outer circle
-        const outerCircle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-        outerCircle.setAttribute("cx", "100");
-        outerCircle.setAttribute("cy", "100");
-        outerCircle.setAttribute("r", "90");
-        outerCircle.setAttribute("fill", "none");
-        outerCircle.setAttribute("stroke", "#4dd8d8");
-        outerCircle.setAttribute("stroke-width", "2");
-        svg.appendChild(outerCircle);
+    trend: function (value, unit) {
+        if (value === null || value === undefined) return `<div class="eco-dim">Trend –</div>`;
+        const rounded = Math.round(value * 10) / 10;
+        const arrow = rounded > 0 ? `<span class="eco-max">↗</span> ` : rounded < 0 ? `<span class="eco-min">↘</span> ` : "";
+        return `<div>${arrow}${this.num(Math.abs(rounded), 1)} <span class="eco-dim">${unit}</span></div>`;
+    },
 
-        // Tick marks
-        for (let i = 0; i < 360; i += 10) {
-            const angle = (i - 90) * Math.PI / 180;
-            const x1 = 100 + 85 * Math.cos(angle);
-            const y1 = 100 + 85 * Math.sin(angle);
-            const x2 = 100 + 90 * Math.cos(angle);
-            const y2 = 100 + 90 * Math.sin(angle);
+    big: function (label, value, unit) {
+        return `<div class="eco-dim">${label}</div><div class="eco-big">${value}${unit ? ` <small>${unit}</small>` : ""}</div>`;
+    },
 
-            const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
-            line.setAttribute("x1", x1);
-            line.setAttribute("y1", y1);
-            line.setAttribute("x2", x2);
-            line.setAttribute("y2", y2);
-            line.setAttribute("stroke", "#4dd8d8");
-            line.setAttribute("stroke-width", "1");
-            svg.appendChild(line);
+    line: function (label, value) {
+        return `<div class="eco-line"><span class="eco-dim">${label}</span> <span class="eco-ok">${value}</span></div>`;
+    },
+
+    /* ---------- Kacheln ---------- */
+
+    outdoorTile: function (s) {
+        const v = s.values;
+        return `<h2>Außen</h2><div class="eco-two">
+            <div>${this.big("Temperatur", this.num(v.outTemp, 1), "°C")}${this.trend(s.trends.outTemp, "°C/h")}
+                ${this.maxMin("outTemp", 1, "°")}${this.line("VPD", this.num(v.vpd, 3) + " kPa")}</div>
+            <div>${this.big("Luftfeuchte", this.num(v.outHumidity, 0), "%")}${this.maxMin("outHumidity", 0, " %")}
+                ${this.line("Gefühlt", this.num(v.feelsLike, 1) + " °C")}${this.line("Taupunkt", this.num(v.dewPoint, 1) + " °C")}</div>
+        </div>`;
+    },
+
+    indoorTile: function (s) {
+        const v = s.values;
+        return `<h2>Innen</h2><div class="eco-two">
+            <div>${this.big("Temperatur", this.num(v.inTemp, 1), "°C")}${this.maxMin("inTemp", 1, "°")}</div>
+            <div>${this.big("Luftfeuchte", this.num(v.inHumidity, 0), "%")}${this.maxMin("inHumidity", 0, " %")}</div>
+        </div>`;
+    },
+
+    pressureTile: function (s) {
+        return `<h2>Luftdruck</h2><div class="eco-two eco-middle">
+            <div><span class="eco-medium">${this.num(s.values.pressure, 1)}</span> <span class="eco-dim">hPa</span>
+                ${this.trend(s.trends.pressure, "hPa/h")}</div>
+            ${this.maxMin("pressure", 1, "")}
+        </div>`;
+    },
+
+    windTile: function (s) {
+        const v = s.values;
+        const speed = s.extremes.windSpeed || {};
+        const gust = s.gustMax || {};
+        const side = (label, value, max, at) => `<div>${this.big(label, this.num(value, 1))}
+            <div class="eco-max">↑ ${this.num(max, 1)} km/h</div><div class="eco-time">${this.clock(at)}</div></div>`;
+        return `<h2>Wind</h2><div class="eco-wind-grid">
+            ${side("Wind", v.windSpeed, speed.max, speed.maxAt)}
+            ${this.compass(v.windDir, v.windDirAvg)}
+            ${side("Böe", v.gust, gust.value, gust.at)}
+        </div>`;
+    },
+
+    compass: function (direction, average) {
+        const known = (d) => d !== null && d !== undefined;
+        const names = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+        let svg = `<circle r="88" class="eco-ring"/>`;
+        for (let deg = 0; deg < 360; deg += 10) {
+            const major = deg % 30 === 0;
+            svg += `<path transform="rotate(${deg})" d="M0-86v${major ? 10 : 4}" class="${major ? "eco-tick-major" : "eco-tick"}"/>`;
+            if (major) {
+                const rad = deg * Math.PI / 180;
+                svg += `<text x="${(66 * Math.sin(rad)).toFixed(1)}" y="${(4 - 66 * Math.cos(rad)).toFixed(1)}" class="eco-deg">${deg}</text>`;
+            }
         }
-
-        // Current direction arrow (blue)
-        const currentAngle = (currentDirection - 90) * Math.PI / 180;
-        const currentArrow = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        const cx = 100 + 70 * Math.cos(currentAngle);
-        const cy = 100 + 70 * Math.sin(currentAngle);
-        currentArrow.setAttribute("d", `M100,100 L${cx},${cy} L${100 + 60 * Math.cos(currentAngle - 0.2)},${100 + 60 * Math.sin(currentAngle - 0.2)} L${100 + 60 * Math.cos(currentAngle + 0.2)},${100 + 60 * Math.sin(currentAngle + 0.2)} Z`);
-        currentArrow.setAttribute("fill", "#4dd8d8");
-        svg.appendChild(currentArrow);
-
-        // Average direction arrow (cyan)
-        const avgAngle = (avgDirection - 90) * Math.PI / 180;
-        const avgArrow = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        const ax = 100 + 65 * Math.cos(avgAngle);
-        const ay = 100 + 65 * Math.sin(avgAngle);
-        avgArrow.setAttribute("d", `M100,100 L${ax},${ay} L${100 + 55 * Math.cos(avgAngle - 0.2)},${100 + 55 * Math.sin(avgAngle - 0.2)} L${100 + 55 * Math.cos(avgAngle + 0.2)},${100 + 55 * Math.sin(avgAngle + 0.2)} Z`);
-        avgArrow.setAttribute("fill", "#00ced1");
-        svg.appendChild(avgArrow);
-
-        // Center text
-        const dirText = document.createElementNS("http://www.w3.org/2000/svg", "text");
-        dirText.setAttribute("x", "100");
-        dirText.setAttribute("y", "95");
-        dirText.setAttribute("text-anchor", "middle");
-        dirText.setAttribute("fill", "white");
-        dirText.setAttribute("font-size", "32");
-        dirText.textContent = currentDirection + "°";
-        svg.appendChild(dirText);
-
-        const statusText = document.createElementNS("http://www.w3.org/2000/svg", "text");
-        statusText.setAttribute("x", "100");
-        statusText.setAttribute("y", "115");
-        statusText.setAttribute("text-anchor", "middle");
-        statusText.setAttribute("fill", "#8cd98c");
-        statusText.setAttribute("font-size", "16");
-        statusText.textContent = "0";
-        svg.appendChild(statusText);
-
-        return svg;
+        // Der Pfeil sitzt dort, wo der Wind herkommt, und zeigt nach innen
+        const arrow = (deg, cls) => known(deg) ? `<path transform="rotate(${deg})" d="M0-84l-10-24 10 6 10-6z" class="${cls}"/>` : "";
+        svg += arrow(average, "eco-arrow-avg") + arrow(direction, "eco-arrow");
+        svg += `<text y="4" class="eco-dir">${known(direction) ? names[Math.round(direction / 22.5) % 16] : "–"}</text>`;
+        svg += `<text y="30" class="eco-dir-deg">${known(direction) ? direction + "°" : ""}</text>`;
+        return `<svg class="eco-compass" viewBox="-115 -115 230 230">${svg}</svg>`;
     },
 
-    getOutdoorModule: function() {
-        const data = this.weatherData;
-        const container = document.createElement("div");
-        container.className = "weather-module outdoor-module";
+    rainTile: function (s) {
+        const v = s.values;
+        const mm = (x) => this.num(x, 1) + " mm";
+        let state = "–";
+        if (v.rainState > 0 || v.rainRate > 0) state = "Regen";
+        else if (v.rainState === 0) state = "Kein Regen";
+        const rows = [
+            ["Zustand", state], ["Ereignis", mm(v.rainEvent)], ["Stunde", mm(s.rainHour)], ["24 Stunden", mm(v.rain24h)],
+            ["Woche", mm(v.rainWeek)], ["Monat", mm(v.rainMonth)], ["Jahr", mm(v.rainYear)]
+        ];
+        return `<h2>Regen</h2><div class="eco-rain-grid">
+            <div>${this.big("Rate mm/h", this.num(v.rainRate, 1))}<div class="eco-gap"></div>${this.big("Heute mm", this.num(v.rainDay, 1))}</div>
+            <div>${rows.map((r) => `<div class="eco-row"><span class="eco-dim">${r[0]}</span><span class="eco-ok">${r[1]}</span></div>`).join("")}</div>
+        </div>`;
+    },
 
-        const title = document.createElement("div");
-        title.className = "module-title";
-        title.innerHTML = "Außen";
-        container.appendChild(title);
+    solarTile: function (s) {
+        const v = s.values;
+        const max = (name, digits) => this.num((s.extremes[name] || {}).max, digits);
+        return `<h2>Sonne</h2><div class="eco-two">
+            <div><div class="eco-dim">Helligkeit</div><div class="eco-small">${this.num(v.solar, 1)} <span class="eco-dim">klx</span></div><div class="eco-max">↑ ${max("solar", 1)}</div></div>
+            <div><div class="eco-dim">UV-Index</div><div class="eco-small">${this.num(v.uv, 0)}</div><div class="eco-max">↑ ${max("uv", 0)}</div></div>
+        </div>`;
+    },
 
-        const content = document.createElement("div");
-        content.className = "outdoor-content";
+    // Sonnenzeiten und Mond für die Kopfzeile
+    skyTile: function () {
+        const now = new Date();
+        const { latitude, longitude } = this.config;
+        const sunIcon = (arrow) => `<svg class="eco-sun-icon" viewBox="0 0 32 32"><path d="M3 25h26M8 25a8 8 0 0 1 16 0M4 16l3 2M28 16l-3 2"/><path d="${arrow}"/></svg>`;
+        const item = (icon, label, value) => `<div class="eco-sky-item">${icon}<div><div class="eco-time">${label}</div><div>${value}</div></div></div>`;
 
-        // Temperature section
-        const tempSection = document.createElement("div");
-        tempSection.className = "outdoor-section";
+        let html = "";
+        if (latitude !== null && longitude !== null) {
+            const times = SunCalc.getTimes(now, latitude, longitude);
+            html += item(sunIcon("M16 13V4M12 8l4-4 4 4"), "Aufgang", this.clock(times.sunrise));
+            html += item(sunIcon("M16 4v9M12 9l4 4 4-4"), "Untergang", this.clock(times.sunset));
+        }
+        const phase = SunCalc.getMoonIllumination(now).phase;
+        const names = ["Neumond", "Zunehmend", "Halbmond", "Zunehmend", "Vollmond", "Abnehmend", "Halbmond", "Abnehmend"];
+        return html + item(this.moonIcon(phase), "Mond", names[Math.round(phase * 8) % 8]);
+    },
 
-        const tempLabel = document.createElement("div");
-        tempLabel.className = "outdoor-label";
-        tempLabel.innerHTML = "Temperatur";
-        tempSection.appendChild(tempLabel);
-
-        const tempValue = document.createElement("div");
-        tempValue.className = "outdoor-temp-value";
-        tempValue.innerHTML = (data.outdoorTemp || 0).toFixed(1) + " °C";
-        tempSection.appendChild(tempValue);
-
-        const tempChange = document.createElement("div");
-        tempChange.className = "outdoor-change";
-        tempChange.innerHTML = "↝ 2.0 °C/hr";
-        tempSection.appendChild(tempChange);
-
-        const tempMaxMin = document.createElement("div");
-        tempMaxMin.className = "outdoor-maxmin";
-        tempMaxMin.innerHTML = `↑ 7.5 °C<span style="margin: 0 20px"></span>↓ -6.7 °C`;
-        tempSection.appendChild(tempMaxMin);
-
-        const tempTimes = document.createElement("div");
-        tempTimes.className = "outdoor-times";
-        tempTimes.innerHTML = "Heute 14:23<span style=\"margin: 0 10px\"></span>Heute 08:01";
-        tempSection.appendChild(tempTimes);
-
-        const vpdRow = document.createElement("div");
-        vpdRow.className = "outdoor-vpd";
-        vpdRow.innerHTML = `VPD <span class="info-icon">ⓘ</span><span style="flex: 1"></span>${(data.vpd || 0).toFixed(3)} kPa`;
-        tempSection.appendChild(vpdRow);
-
-        content.appendChild(tempSection);
-
-        // Humidity section
-        const humiSection = document.createElement("div");
-        humiSection.className = "outdoor-section";
-
-        const humiLabel = document.createElement("div");
-        humiLabel.className = "outdoor-label";
-        humiLabel.innerHTML = "Luftfeuchte";
-        humiSection.appendChild(humiLabel);
-
-        const humiValue = document.createElement("div");
-        humiValue.className = "outdoor-humi-value";
-        humiValue.innerHTML = (data.outdoorHumidity || 0) + " %";
-        humiSection.appendChild(humiValue);
-
-        const humiMaxMin = document.createElement("div");
-        humiMaxMin.className = "outdoor-humi-maxmin";
-        humiMaxMin.innerHTML = `<span style="color: #ffa500">↑ 99 %</span><span style="margin: 0 20px"></span><span style="color: #4dd8d8">↓ 54 %</span>`;
-        humiSection.appendChild(humiMaxMin);
-
-        const feelsLike = document.createElement("div");
-        feelsLike.className = "outdoor-feels";
-        feelsLike.innerHTML = `Gefühlt wie<span style="flex: 1"></span>${(data.feelsLike || 0).toFixed(1)} °C`;
-        humiSection.appendChild(feelsLike);
-
-        const dewPoint = document.createElement("div");
-        dewPoint.className = "outdoor-dew";
-        dewPoint.innerHTML = `Taupunkt<span style="flex: 1"></span>${(data.dewPoint || 0).toFixed(1)} °C`;
-        humiSection.appendChild(dewPoint);
-
-        content.appendChild(humiSection);
-        container.appendChild(content);
-
-        return container;
+    // phase: 0 = Neumond, 0.5 = Vollmond. Zunehmend ist die rechte Seite hell.
+    moonIcon: function (phase) {
+        const half = phase <= 0.5 ? phase : 1 - phase;
+        const rx = (13 * Math.abs(Math.cos(2 * Math.PI * half))).toFixed(2);
+        const lit = `M0-13A13 13 0 0 1 0 13A${rx} 13 0 0 ${half < 0.25 ? 0 : 1} 0-13z`;
+        return `<svg class="eco-moon-icon" viewBox="-16 -16 32 32"><circle r="13"/><path d="${lit}"${phase > 0.5 ? ' transform="scale(-1 1)"' : ""}/></svg>`;
     }
 });
